@@ -1,0 +1,58 @@
+exp_arguments:
+  n_classes: 2
+  save_exp_code: test_one_slide
+  raw_save_dir: d:/Projects/Navyug_CLAM/test_run/heatmaps/raw
+  production_save_dir: d:/Projects/Navyug_CLAM/test_run/heatmaps/production
+  batch_size: 64
+
+data_arguments:
+  data_dir: d:/Projects/Navyug_CLAM/data_directory
+  data_dir_key: source
+  process_list: test_one_slide.csv
+  preset:
+  slide_ext: .svs
+  label_dict:
+    normal_tissue: 0
+    tumor_tissue: 1
+
+patching_arguments:
+  patch_size: 256
+  overlap: 0.5
+  patch_level: 0
+  custom_downsample: 1   # overridden per-slide by MPP detection inside the loop
+
+encoder_arguments:
+  model_name: resnet50_trunc
+  target_img_size: 224
+
+model_arguments:
+  ckpt_path: d:/Projects/Navyug_CLAM/CLAM/heatmaps/demo/ckpts/s_0_checkpoint.pt
+  model_type: clam_sb
+  initiate_fn: initiate_model
+  model_size: small
+  drop_out: 0.
+  embed_dim: 1024
+
+heatmap_arguments:
+  vis_level: -1
+  alpha: 0.4
+  blank_canvas: false
+  save_orig: true
+  save_ext: jpg
+  use_ref_scores: false
+  blur: false
+  use_center_shift: true
+  use_roi: false
+  calc_heatmap: true
+  binarize: false
+  binary_thresh: -1
+  custom_downsample: 1
+  cmap: jet
+
+sample_arguments:
+  samples:
+    - name: topk_high_attention
+      sample: true
+      seed: 1
+      k: 5
+      mode: topk

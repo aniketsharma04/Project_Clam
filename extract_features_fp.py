@@ -1,120 +1,179 @@
-import time
-import os
-import argparse
-import pdb
-from functools import partial
-
 import torch
 import torch.nn as nn
-import timm
-from torch.utils.data import DataLoader
-from PIL import Image
-import h5py
+import torchvision.transforms as transforms
 import openslide
-from tqdm import tqdm
-
 import numpy as np
+import h5py
+import os
+import glob
+from PIL import Image
+from tqdm import tqdm
+import torchvision.models as models
+import time
+# torch.set_num_threads(os.cpu_count())
+# torch.set_num_interop_threads(os.cpu_count())
 
-from utils.file_utils import save_hdf5
-from dataset_modules.dataset_h5 import Dataset_All_Bags, Whole_Slide_Bag_FP
-from models import get_encoder
+# --- config ---
+# PATCH_DIR   = 'data/patches_test'          # 10-slide test
+# SLIDE_DIR = 'data/raw_wsi_test'            # 10-slide test
+# FEAT_DIR    = 'data/features_test/resnet50' # 10-slide test
+PATCH_DIR   = '/home/ananya/lpl_poc/CLAM/Patches_fullDataset'
+SLIDE_DIR   = '/home/ananya/lpl_poc/data_directory'
+FEAT_DIR    = '/home/ananya/lpl_poc/CLAM/features_fullDataset/tumor_vs_normal_resnet_features'
+# BATCH_SIZE  = 256
+BATCH_SIZE  = 32
+DEVICE      = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
-device = torch.device('cuda') if torch.cuda.is_available() else torch.device('cpu')
+os.makedirs(FEAT_DIR, exist_ok=True)
 
-def compute_w_loader(output_path, loader, model, verbose = 0):
-	"""
-	args:
-		output_path: directory to save computed features (.h5 file)
-		model: pytorch model
-		verbose: level of feedback
-	"""
-	if verbose > 0:
-		print(f'processing a total of {len(loader)} batches'.format(len(loader)))
+# --- model ---
+def build_encoder():
+    model = models.resnet50(weights=models.ResNet50_Weights.IMAGENET1K_V1)
+    # remove final classification layer — use penultimate layer as feature vector
+    model = nn.Sequential(*list(model.children())[:-1])
+    model.eval()
+    return model.to(DEVICE)
 
-	mode = 'w'
-	for count, data in enumerate(tqdm(loader)):
-		with torch.inference_mode():	
-			batch = data['img']
-			coords = data['coord'].numpy().astype(np.int32)
-			batch = batch.to(device, non_blocking=True)
-			
-			features = model(batch)
-			features = features.cpu().numpy().astype(np.float32)
+# --- transforms ---
+transform = transforms.Compose([
+    transforms.Resize((224, 224)),
+    transforms.ToTensor(),
+    transforms.Normalize(mean=[0.485, 0.456, 0.406],
+                         std=[0.229, 0.224, 0.225])
+])
 
-			asset_dict = {'features': features, 'coords': coords}
-			save_hdf5(output_path, asset_dict, attr_dict= None, mode=mode)
-			mode = 'a'
-	
-	return output_path
+# def extract_features_for_slide(slide_path, h5_path, model):
+#     slide_name = os.path.basename(slide_path).replace('.svs', '')
+#     feat_path  = os.path.join(FEAT_DIR, f'{slide_name}.pt')
 
+#     if os.path.exists(feat_path):
+#         print(f"  SKIP (exists): {slide_name[:60]}")
+#         return
+#     slide = openslide.OpenSlide(slide_path)
 
-parser = argparse.ArgumentParser(description='Feature Extraction')
-parser.add_argument('--data_h5_dir', type=str, default=None)
-parser.add_argument('--data_slide_dir', type=str, default=None)
-parser.add_argument('--slide_ext', type=str, default= '.svs')
-parser.add_argument('--csv_path', type=str, default=None)
-parser.add_argument('--feat_dir', type=str, default=None)
-parser.add_argument('--model_name', type=str, default='resnet50_trunc', choices=['resnet50_trunc', 'uni_v1', 'conch_v1'])
-parser.add_argument('--batch_size', type=int, default=256)
-parser.add_argument('--no_auto_skip', default=False, action='store_true')
-parser.add_argument('--target_patch_size', type=int, default=224)
-args = parser.parse_args()
+#     with h5py.File(h5_path, 'r') as f:
+#         coords       = f['coords'][:]
+#         extract_size = int(f.attrs['extract_size'])   # 512 for 40x, 256 for 20x
+#         needs_resize = bool(f.attrs['needs_resize'])  # True for 40x
+#         patch_level  = int(f.attrs['patch_level'])    # always 0
 
+#     all_features = []
 
-if __name__ == '__main__':
-	print('initializing dataset')
-	csv_path = args.csv_path
-	if csv_path is None:
-		raise NotImplementedError
+#     # process in batches
+#     for batch_start in range(0, len(coords), BATCH_SIZE):
+#         batch_coords = coords[batch_start:batch_start + BATCH_SIZE]
+#         batch_imgs   = []
 
-	bags_dataset = Dataset_All_Bags(csv_path)
-	
-	os.makedirs(args.feat_dir, exist_ok=True)
-	os.makedirs(os.path.join(args.feat_dir, 'pt_files'), exist_ok=True)
-	os.makedirs(os.path.join(args.feat_dir, 'h5_files'), exist_ok=True)
-	dest_files = os.listdir(os.path.join(args.feat_dir, 'pt_files'))
+#         for x, y in batch_coords:
+#             # read at correct extract size from level 0
+#             patch = slide.read_region(
+#                 (int(x), int(y)), patch_level, (extract_size, extract_size)
+#             )
+#             patch = patch.convert('RGB')
 
-	model, img_transforms = get_encoder(args.model_name, target_img_size=args.target_patch_size)
-			
-	_ = model.eval()
-	model = model.to(device)
-	total = len(bags_dataset)
+#             # resize 40x patches from 512 to 256 to match 20x spatial resolution
+#             if needs_resize:
+#                 patch = patch.resize((256, 256), Image.LANCZOS)
 
-	loader_kwargs = {'num_workers': 8, 'pin_memory': True} if device.type == "cuda" else {}
+#             batch_imgs.append(transform(patch))
 
-	for bag_candidate_idx in tqdm(range(total)):
-		slide_id = bags_dataset[bag_candidate_idx].split(args.slide_ext)[0]
-		bag_name = slide_id+'.h5'
-		h5_file_path = os.path.join(args.data_h5_dir, 'patches', bag_name)
-		slide_file_path = os.path.join(args.data_slide_dir, slide_id+args.slide_ext)
-		print('\nprogress: {}/{}'.format(bag_candidate_idx, total))
-		print(slide_id)
+#         batch_tensor = torch.stack(batch_imgs).to(DEVICE)
 
-		if not args.no_auto_skip and slide_id+'.pt' in dest_files:
-			print('skipped {}'.format(slide_id))
-			continue 
+#         with torch.no_grad():
+#             feats = model(batch_tensor)         # [B, 2048, 1, 1]
+#             feats = feats.squeeze(-1).squeeze(-1)  # [B, 2048]
 
-		output_path = os.path.join(args.feat_dir, 'h5_files', bag_name)
-		time_start = time.time()
-		wsi = openslide.open_slide(slide_file_path)
-		dataset = Whole_Slide_Bag_FP(file_path=h5_file_path, 
-							   		 wsi=wsi, 
-									 img_transforms=img_transforms)
+#         all_features.append(feats.cpu())
 
-		loader = DataLoader(dataset=dataset, batch_size=args.batch_size, **loader_kwargs)
-		output_file_path = compute_w_loader(output_path, loader = loader, model = model, verbose = 1)
+#     all_features = torch.cat(all_features, dim=0)  # [N, 2048]
+#     torch.save(all_features, feat_path)
 
-		time_elapsed = time.time() - time_start
-		print('\ncomputing features for {} took {} s'.format(output_file_path, time_elapsed))
-
-		with h5py.File(output_file_path, "r") as file:
-			features = file['features'][:]
-			print('features size: ', features.shape)
-			print('coordinates size: ', file['coords'].shape)
-
-		features = torch.from_numpy(features)
-		bag_base, _ = os.path.splitext(bag_name)
-		torch.save(features, os.path.join(args.feat_dir, 'pt_files', bag_base+'.pt'))
+#     print(f"  OK | {all_features.shape} | {slide_name[:60]}")
+#     slide.close()
 
 
+def extract_features_for_slide(slide_path, h5_path, model):
+    slide_name = os.path.basename(slide_path).replace('.svs', '')
+    feat_path  = os.path.join(FEAT_DIR, f'{slide_name}.pt')
 
+    if os.path.exists(feat_path):
+        print(f"  SKIP (exists): {slide_name[:60]}")
+        return
+
+    start = time.time()  # ← timer starts here, after skip check
+
+    slide = openslide.OpenSlide(slide_path)
+
+    with h5py.File(h5_path, 'r') as f:
+        coords       = f['coords'][:]
+        extract_size = int(f.attrs['extract_size'])
+        needs_resize = bool(f.attrs['needs_resize'])
+        patch_level  = int(f.attrs['patch_level'])
+
+    all_features = []
+
+    for batch_start in range(0, len(coords), BATCH_SIZE):
+        batch_coords = coords[batch_start:batch_start + BATCH_SIZE]
+        batch_imgs   = []
+
+        for x, y in batch_coords:
+            patch = slide.read_region(
+                (int(x), int(y)), patch_level, (extract_size, extract_size)
+            )
+            patch = patch.convert('RGB')
+
+            if needs_resize:
+                patch = patch.resize((256, 256), Image.LANCZOS)
+
+            batch_imgs.append(transform(patch))
+
+        batch_tensor = torch.stack(batch_imgs).to(DEVICE)
+
+        with torch.no_grad():
+            feats = model(batch_tensor)
+            feats = feats.squeeze(-1).squeeze(-1)
+
+        all_features.append(feats.cpu())
+
+    all_features = torch.cat(all_features, dim=0)  # [N, 2048]
+    torch.save(all_features, feat_path)
+
+    elapsed   = time.time() - start  # ← timer ends here
+    n_patches = all_features.shape[0]
+    print(f"  OK | {all_features.shape} | {elapsed:.1f}s | "
+          f"{n_patches/elapsed:.1f} patches/sec | {slide_name[:50]}")
+
+    slide.close()
+# --- main ---
+print(f"Device: {DEVICE}")
+print(f"Loading encoder...")
+model = build_encoder()
+print(f"Encoder ready\n")
+
+h5_files = sorted(glob.glob(os.path.join(PATCH_DIR, '*.h5')))
+print(f"Found {len(h5_files)} H5 files\n")
+
+failed = []
+for h5_path in tqdm(h5_files, desc='Slides'):
+    slide_name = os.path.basename(h5_path).replace('.h5', '')
+    slide_path = os.path.join(SLIDE_DIR, f'{slide_name}.svs')
+
+    if not os.path.exists(slide_path):
+        print(f"  WARNING - SVS not found: {slide_name[:60]}")
+        failed.append(slide_name)
+        continue
+
+    try:
+        extract_features_for_slide(slide_path, h5_path, model)
+    except Exception as e:
+        print(f"  ERROR: {slide_name[:60]} | {e}")
+        failed.append(slide_name)
+
+print(f"\nDone.")
+print(f"Features saved to: {FEAT_DIR}")
+if failed:
+    print(f"\nFailed ({len(failed)}):")
+    for s in failed:
+        print(f"  {s}")
+else:
+    print("All slides completed successfully.")

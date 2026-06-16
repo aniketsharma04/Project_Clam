@@ -1,0 +1,2 @@
+slide_id,label,process,status,seg_level,sthresh,mthresh,close,use_otsu,keep_ids,exclude_ids,a_t,a_h,max_n_holes,vis_level,line_thickness,use_padding,contour_fn,bag_size,Pred_0,p_0,Pred_1,p_1
+TCGA-A2-A0SY-01A-03-TSC.19950d5e-98f4-44b2-9f76-0552567e2c9a,tumor_tissue,1,tbp,-1,15,11,2,False,none,none,50.0,8.0,10,-1,250,True,four_pt,2116.0,normal_tissue,0.9394028,tumor_tissue,0.060597125

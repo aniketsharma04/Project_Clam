@@ -1,0 +1,80 @@
+# =============================================================================
+# Universal Heatmap Generation Config — VM / Kaggle (GPU)
+# =============================================================================
+# HOW TO USE:
+#   cd /kaggle/working/CLAM
+#   CUDA_VISIBLE_DEVICES=0 python create_heatmaps.py --config_file vm_heatmap_config.yaml
+#
+# SLIDE SELECTION:
+#   process_list: ~          → auto-discovers ALL .svs files in data_dir  (use this)
+#   process_list: mylist.csv → only processes slides listed in that CSV
+#                              (CSV must live in heatmaps/process_lists/, columns: slide_id, label)
+#
+# TO SWITCH DATASETS: only change data_dir (and optionally process_list).
+#   10-slide dataset  → data_dir: /kaggle/input/datasets/aniketsharma0521/10-slides-tcgs-dataset/10 slide_Dataset
+#   324-slide dataset → data_dir: /kaggle/input/datasets/aniketsharma0521/<your-324-slide-dataset-name>/<folder>
+# =============================================================================
+
+exp_arguments:
+  n_classes: 2
+  save_exp_code: heatmap_output
+  # where raw .h5 / .pt files are saved per slide
+  raw_save_dir: /kaggle/working/CLAM/heatmaps/results/raw
+  # where final heatmap .jpg images are saved
+  production_save_dir: /kaggle/working/CLAM/heatmaps/results/production
+  batch_size: 256                  # GPU — use 256; drop to 64 if OOM
+
+data_arguments:
+  # ── CHANGE THIS PATH when switching datasets ────────────────────────────────
+  data_dir: /kaggle/input/datasets/aniketsharma0521/10-slides-tcgs-dataset/10 slide_Dataset
+  # ────────────────────────────────────────────────────────────────────────────
+  data_dir_key: default
+  # ~ means auto-discover ALL .svs files in data_dir (universal — no CSV needed)
+  process_list: ~
+  preset: ~
+  slide_ext: .svs
+  label_dict:
+    normal_tissue: 0
+    tumor_tissue: 1
+
+patching_arguments:
+  patch_size: 256
+  overlap: 0.5                     # 0.5 = smooth overlapping heatmap; use 0.0 for faster/blockier
+  patch_level: 0
+  custom_downsample: 1             # DO NOT change — overridden per slide by MPP detection in the loop
+
+encoder_arguments:
+  model_name: resnet50_2048        # our custom 2048-d encoder (defined in models/builder.py)
+  target_img_size: 224
+
+model_arguments:
+  ckpt_path: /kaggle/working/CLAM/results/my_wsi_run_s1/s_0_checkpoint.pt
+  model_type: clam_sb
+  initiate_fn: initiate_model
+  model_size: small
+  drop_out: 0.25
+  embed_dim: 2048                  # must match the checkpoint (2048-d)
+
+heatmap_arguments:
+  vis_level: -1                    # -1 = auto-pick best thumbnail level (~32x downsample)
+  alpha: 0.4                       # heatmap transparency (0=slide only, 1=heatmap only)
+  blank_canvas: false              # false = overlay on original H&E
+  save_orig: true                  # also save the plain H&E thumbnail
+  save_ext: jpg
+  use_ref_scores: false
+  blur: false
+  use_center_shift: true
+  use_roi: false
+  calc_heatmap: true               # true = compute smooth overlapping heatmap
+  binarize: false
+  binary_thresh: -1
+  custom_downsample: 1
+  cmap: jet
+
+sample_arguments:
+  samples:
+    - name: topk_high_attention
+      sample: true
+      seed: 1
+      k: 15                        # save top-15 highest-attention patches per slide
+      mode: topk

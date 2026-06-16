@@ -108,6 +108,6 @@ class Wsi_Region(Dataset):
         coord = self.coords[idx]
         patch = self.wsi.read_region(tuple(coord), self.level, self.patch_size).convert('RGB')
         if self.custom_downsample > 1:
-            patch = patch.resize(self.target_patch_size)
+            patch = patch.resize(self.target_patch_size, Image.LANCZOS)
         patch = self.transforms(patch).unsqueeze(0)
         return patch, coord 

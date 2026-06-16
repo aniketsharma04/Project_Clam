@@ -23,6 +23,7 @@ from vis_utils.heatmap_utils import initialize_wsi, drawHeatmap, compute_from_pa
 from wsi_core.wsi_utils import sample_rois
 from utils.file_utils import save_hdf5
 from tqdm import tqdm
+import openslide
 
 parser = argparse.ArgumentParser(description='Heatmap inference script')
 parser.add_argument('--save_exp_code', type=str, default=None,
@@ -181,8 +182,6 @@ if __name__ == '__main__':
 
     os.makedirs(exp_args.production_save_dir, exist_ok=True)
     os.makedirs(exp_args.raw_save_dir, exist_ok=True)
-    blocky_wsi_kwargs = {'top_left': None, 'bot_right': None, 'patch_size': patch_size, 'step_size': patch_size, 
-    'custom_downsample':patch_args.custom_downsample, 'level': patch_args.patch_level, 'use_center_shift': heatmap_args.use_center_shift}
 
     for i in tqdm(range(len(process_stack))):
         slide_name = process_stack.loc[i, 'slide_id']
@@ -264,10 +263,20 @@ if __name__ == '__main__':
         wsi_object = initialize_wsi(slide_path, seg_mask_path=mask_file, seg_params=seg_params, filter_params=filter_params)
         print('Done!')
 
+        # --- replicate training-time MPP normalization (TARGET_MPP = 0.5) ---
+        slide_mpp = float(wsi_object.wsi.properties.get(openslide.PROPERTY_NAME_MPP_X, -1))
+        if slide_mpp <= 0:
+            raise ValueError(f'{slide_id}: MPP missing; cannot match training scale')
+        slide_custom_downsample = 2 if slide_mpp < 0.35 else 1
+        print(f'slide MPP={slide_mpp:.4f} -> custom_downsample={slide_custom_downsample}')
+
+        blocky_wsi_kwargs = {'top_left': None, 'bot_right': None, 'patch_size': patch_size, 'step_size': patch_size,
+        'custom_downsample': slide_custom_downsample, 'level': patch_args.patch_level, 'use_center_shift': heatmap_args.use_center_shift}
+
         wsi_ref_downsample = wsi_object.level_downsamples[patch_args.patch_level]
 
         # the actual patch size for heatmap visualization should be the patch size * downsample factor * custom downsample factor
-        vis_patch_size = tuple((np.array(patch_size) * np.array(wsi_ref_downsample) * patch_args.custom_downsample).astype(int))
+        vis_patch_size = tuple((np.array(patch_size) * np.array(wsi_ref_downsample) * slide_custom_downsample).astype(int))
 
         block_map_save_path = os.path.join(r_slide_save_dir, '{}_blockmap.h5'.format(slide_id))
         mask_path = os.path.join(r_slide_save_dir, '{}_mask.jpg'.format(slide_id))

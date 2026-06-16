@@ -123,6 +123,8 @@ if __name__ == "__main__":
     all_results = []
     all_auc = []
     all_acc = []
+    all_sensitivity = []
+    all_specificity = []
     for ckpt_idx in range(len(ckpt_paths)):
         if datasets_id[args.split] < 0:
             split_dataset = dataset
@@ -130,13 +132,18 @@ if __name__ == "__main__":
             csv_path = '{}/splits_{}.csv'.format(args.splits_dir, folds[ckpt_idx])
             datasets = dataset.return_splits(from_id=False, csv_path=csv_path)
             split_dataset = datasets[datasets_id[args.split]]
-        model, patient_results, test_error, auc, df  = eval(split_dataset, args, ckpt_paths[ckpt_idx])
+        model, patient_results, test_error, auc, sensitivity, specificity, df = eval(split_dataset, args, ckpt_paths[ckpt_idx])
         all_results.append(all_results)
         all_auc.append(auc)
         all_acc.append(1-test_error)
+        all_sensitivity.append(sensitivity)
+        all_specificity.append(specificity)
         df.to_csv(os.path.join(args.save_dir, 'fold_{}.csv'.format(folds[ckpt_idx])), index=False)
 
-    final_df = pd.DataFrame({'folds': folds, 'test_auc': all_auc, 'test_acc': all_acc})
+    rows = [{'folds': fold, 'test_auc': all_auc[i], 'test_acc': all_acc[i],
+              'test_sensitivity': float(all_sensitivity[i]), 'test_specificity': float(all_specificity[i])}
+             for i, fold in enumerate(folds)]
+    final_df = pd.DataFrame(rows)
     if len(folds) != args.k:
         save_name = 'summary_partial_{}_{}.csv'.format(folds[0], folds[-1])
     else:

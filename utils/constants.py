@@ -8,6 +8,10 @@ MODEL2CONSTANTS = {
 		"mean": IMAGENET_MEAN,
 		"std": IMAGENET_STD
 	},
+	"resnet50_2048": {
+		"mean": IMAGENET_MEAN,
+		"std": IMAGENET_STD
+	},
 	"uni_v1":
 	{
 		"mean": IMAGENET_MEAN,

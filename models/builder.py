@@ -40,6 +40,8 @@ def get_encoder(model_name, target_img_size=224):
     print('loading model checkpoint')
     if model_name == 'resnet50_trunc':
         model = TimmCNNEncoder()
+    elif model_name == 'resnet50_2048':
+        model = TimmCNNEncoder(kwargs={'features_only': True, 'out_indices': (4,), 'pretrained': True, 'num_classes': 0})
     elif model_name == 'uni_v1':
         HAS_UNI, UNI_CKPT_PATH = has_UNI()
         assert HAS_UNI, 'UNI is not available'
